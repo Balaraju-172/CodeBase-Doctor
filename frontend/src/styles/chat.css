@@ -1,0 +1,151 @@
+
+/* =========================================
+   CHATGPT-STYLE CHAT LAYOUT
+========================================= */
+
+/* Main layout */
+.chat-layout {
+    align-items: stretch;
+}
+
+/* Main chat panel */
+.chat-main {
+    display: flex;
+    flex-direction: column;
+
+    height: calc(100vh - 190px);
+    min-height: 500px;
+
+    overflow: hidden;
+}
+
+/* Repository header stays visible */
+.chat-context-bar {
+    flex-shrink: 0;
+
+    position: relative;
+    z-index: 2;
+}
+
+/* Ingestion status stays visible */
+.chat-main > .context-note {
+    flex-shrink: 0;
+}
+
+/* =========================================
+   SCROLLABLE MESSAGE AREA
+========================================= */
+
+.conversation {
+    flex: 1;
+    min-height: 0;
+
+    overflow-y: auto;
+    overflow-x: hidden;
+
+    padding: 20px;
+
+    scroll-behavior: smooth;
+    overscroll-behavior-y: contain;
+
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+}
+
+/* Scrollbar */
+.conversation::-webkit-scrollbar {
+    width: 6px;
+}
+
+.conversation::-webkit-scrollbar-thumb {
+    background: rgba(128, 128, 128, 0.35);
+    border-radius: 10px;
+}
+
+.conversation::-webkit-scrollbar-thumb:hover {
+    background: rgba(128, 128, 128, 0.6);
+}
+
+.conversation::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+/* =========================================
+   MESSAGE CONTENT
+========================================= */
+
+.message-row {
+    width: 100%;
+}
+
+.message-body {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.message-bubble {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.markdown-response {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    line-height: 1.7;
+}
+
+.markdown-response pre {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.markdown-response table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+}
+
+.markdown-response img {
+    max-width: 100%;
+}
+
+/* =========================================
+   FIXED COMPOSER
+========================================= */
+
+.chat-composer {
+    flex-shrink: 0;
+
+    position: relative;
+    z-index: 2;
+}
+
+/* Keep input visible */
+.chat-composer textarea {
+    resize: none;
+    max-height: 180px;
+    overflow-y: auto;
+}
+
+/* Disclaimer stays below composer */
+.chat-disclaimer {
+    flex-shrink: 0;
+}
+
+/* =========================================
+   MOBILE RESPONSIVENESS
+========================================= */
+
+@media (max-width: 768px) {
+
+    .chat-main {
+        height: calc(100dvh - 140px);
+        min-height: 450px;
+    }
+
+    .conversation {
+        padding: 14px;
+    }
+
+}

@@ -1,7 +1,7 @@
 import { analyzeCode } from '../utils/codeAnalyzer.js';
 import { analyzeDependencies } from '../utils/dependencyAnalyzer.js';
 import path from 'node:path';
-
+import { sendRepositoryToRag } from '../utils/ragClient.js';
 
 
 export const connectRepository = async (req, res) => {
@@ -342,7 +342,11 @@ export const getFileContent = async (req, res) => {
 
 export const analyzeRepository = async (req, res) => {
   try {
+    // Step 4: Fetch and analyze each selected file
+    // Store actual source code for RAG indexing
+    // const ragFiles = [];
     const { owner, repo } = req.params;
+    // const fileResults = [];
 
     // Step 1: Get repository details and default branch
     const repoResponse = await fetch(
@@ -435,9 +439,12 @@ export const analyzeRepository = async (req, res) => {
         );
       })
       .slice(0, 20);
+       const fileResults = [];
 
+    // Store actual source code for RAG
+    const ragFiles = [];
     // Step 4: Fetch and analyze each selected file
-    const fileResults = [];
+    // const fileResults = [];
 
     for (const file of selectedFiles) {
         console.log("file"+file.path)
@@ -466,9 +473,7 @@ export const analyzeRepository = async (req, res) => {
         // Skip this file and continue with the next file.
         continue;
       }
-      if (!fileResponse.ok) {
-        continue;
-      }
+
 
       const fileData = await fileResponse.json();
 
@@ -484,10 +489,23 @@ export const analyzeRepository = async (req, res) => {
         .from(fileData.content.replace(/\s/g, ''), 'base64')
         .toString('utf-8');
 
+       ragFiles.push({
+        path: file.path,
+        content: content
+      });
       const analysis = analyzeCode(content, file.path);
 
       fileResults.push(analysis);
     }
+
+      let ragResult = null;
+      try {
+        console.log("BEFORE RAG INGESTION");
+        ragResult = await sendRepositoryToRag(owner, repo, ragFiles);
+        console.log("AFTER RAG INGESTION:", ragResult);
+      } catch (ragError) {
+        console.error('RAG service error:', ragError.message);
+      }
 
     // Step 5: Calculate repository-level totals
     const summary = fileResults.reduce(
@@ -516,7 +534,11 @@ export const analyzeRepository = async (req, res) => {
         analyzedFiles: fileResults.length,
         selectedFiles: selectedFiles.length,
         summary,
-        files: fileResults
+        files: fileResults,
+         rag: {
+          success: ragResult !== null,
+          result: ragResult
+        }
       }
     });
 
