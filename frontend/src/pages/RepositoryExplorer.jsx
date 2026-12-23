@@ -1,32 +1,29 @@
-import RepositoryChat from '../components/RepositoryChat';
+
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import "../styles.css";
+
+import RepositoryChat from '../components/RepositoryChat';
+import CodeViewer from '../components/CodeViewer';
+
+import '../styles.css';
+
 import {
   Activity,
   ChevronDown,
   ChevronRight,
   Circle,
   FileCode2,
-  FileText,
   Folder,
   FolderOpen,
   GitBranch,
-  Info,
   MoreHorizontal,
-  PanelRightClose,
   Search,
-  Sparkles,
-  WandSparkles
+  Sparkles
 } from 'lucide-react';
-
-import CodeViewer from '../components/CodeViewer';
 
 const API_BASE_URL =
   import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
-
-  
 
 // Convert GitHub flat file paths into nested folders
 function buildFileTree(files) {
@@ -102,7 +99,9 @@ function getLanguage(filePath = '') {
 }
 
 
-export default function RepositoryExplorer() {
+// showChat = true  -> Explorer with AI chat
+// showChat = false -> Explorer without AI chat
+export default function RepositoryExplorer({ showChat = true }) {
   const { owner, repo } = useParams();
   const navigate = useNavigate();
 
@@ -122,17 +121,24 @@ export default function RepositoryExplorer() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Existing UI states
+  // Folder expansion state
   const [expanded, setExpanded] = useState(
     () => new Set(['backend', 'frontend'])
   );
 
+  // File search
   const [treeSearch, setTreeSearch] = useState('');
+
+  // AI chat visibility
   const [explanationOpen, setExplanationOpen] = useState(true);
 
+  // Workspace resizing
+  const workspaceRef = useRef(null);
+  const [chatWidth, setChatWidth] = useState(360);
+  const [isResizing, setIsResizing] = useState(false);
 
-  // API 1: Repository details
-  // API 2: Repository tree
+
+  // Fetch repository details and file tree
   useEffect(() => {
     const controller = new AbortController();
 
@@ -141,7 +147,7 @@ export default function RepositoryExplorer() {
         setLoading(true);
         setError(null);
 
-        // Fetch repository details
+        // API 1: Fetch repository details
         const detailsResponse = await fetch(
           `${API_BASE_URL}/api/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
           { signal: controller.signal }
@@ -157,8 +163,7 @@ export default function RepositoryExplorer() {
 
         setRepoDetails(detailsResult.data);
 
-
-        // Fetch repository file tree
+        // API 2: Fetch repository file tree
         const treeResponse = await fetch(
           `${API_BASE_URL}/api/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tree`,
           { signal: controller.signal }
@@ -189,6 +194,9 @@ export default function RepositoryExplorer() {
 
     if (owner && repo) {
       fetchRepository();
+    } else {
+      setError('Repository information is missing.');
+      setLoading(false);
     }
 
     return () => controller.abort();
@@ -196,33 +204,35 @@ export default function RepositoryExplorer() {
   }, [owner, repo]);
 
 
+  // Handle AI chat resizing
+  const handleChatResize = (event) => {
+    if (!isResizing || !workspaceRef.current) return;
 
-  const workspaceRef = useRef(null);
-  const [chatWidth, setChatWidth] = useState(360);
-  const [isResizing, setIsResizing] = useState(false);
+    const workspaceRight =
+      workspaceRef.current.getBoundingClientRect().right;
 
-      const handleChatResize = (event) => {
-        if (!isResizing || !workspaceRef.current) return;
-      
-        const workspaceRight =
-          workspaceRef.current.getBoundingClientRect().right;
-      
-        const newWidth = workspaceRight - event.clientX;
-      
-        setChatWidth(Math.min(600, Math.max(260, newWidth)));
-      };
+    const newWidth = workspaceRight - event.clientX;
 
-      const stopChatResize = (event) => {
-        setIsResizing(false);
-      
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-          event.currentTarget.releasePointerCapture(event.pointerId);
-        }
-      };
+    setChatWidth(Math.min(600, Math.max(260, newWidth)));
+  };
 
-        // API 3: Fetch actual file content
+
+  // Stop resizing
+  const stopChatResize = (event) => {
+    setIsResizing(false);
+
+    if (
+      event.currentTarget.hasPointerCapture(event.pointerId)
+    ) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+
+  // API 3: Fetch actual file content
   async function handleFileSelect(path) {
     console.log(`Fetching content for file: ${path}`);
+
     // Check whether file is already open
     const existingFile = openFiles.find(
       (file) => file.path === path
@@ -318,13 +328,12 @@ export default function RepositoryExplorer() {
     (file) => file.path === selectedFile
   );
 
-  // Convert actual source content into lines
-  const lines = activeFile?.content !== undefined &&
-    activeFile?.content !== ''
+
+  // Convert source content into lines
+  const lines = activeFile?.content
     ? activeFile.content.split('\n')
-    : activeFile?.content === ''
-      ? []
-      : [];
+    : [];
+
 
   const fileName =
     selectedFile?.split('/').pop() || 'Select a file';
@@ -333,18 +342,6 @@ export default function RepositoryExplorer() {
 
   const fileLoading = activeFile?.loading || false;
   const fileError = activeFile?.error || null;
-
-
-  // File explanation information
-  const details = {
-    type: selectedFile
-      ? `${language.toUpperCase()} SOURCE FILE`
-      : 'REPOSITORY EXPLORER',
-
-    summary: selectedFile
-      ? `Viewing the actual source code of ${fileName} from the connected GitHub repository.`
-      : 'Select a file from the explorer to view its source code.'
-  };
 
 
   // Expand or collapse folders
@@ -475,7 +472,14 @@ export default function RepositoryExplorer() {
       </div>
 
 
-    <div className="explorer-workspace" ref={workspaceRef}>
+      {/* Main workspace */}
+      <div
+        className={`explorer-workspace ${
+          showChat ? 'with-ai-chat' : 'without-ai-chat'
+        }`}
+        ref={workspaceRef}
+      >
+
         {/* LEFT: File explorer */}
         <aside className="explorer-files">
 
@@ -530,66 +534,72 @@ export default function RepositoryExplorer() {
           <div className="file-tabs">
 
             {openFiles.map((file, index) => {
-  const name = file.path.split('/').pop();
+              const name = file.path.split('/').pop();
 
-  return (
-    <div
-      key={file.path}
-      className={`file-tab ${
-        selectedFile === file.path ? 'active' : ''
-      }`}
-      draggable
-      onDragStart={(event) => {
-        event.dataTransfer.setData(
-          'text/plain',
-          String(index)
-        );
-        event.dataTransfer.effectAllowed = 'move';
-      }}
-      onDragOver={(event) => {
-        event.preventDefault();
-        event.dataTransfer.dropEffect = 'move';
-      }}
-      onDrop={(event) => {
-        event.preventDefault();
+              return (
+                <div
+                  key={file.path}
+                  className={`file-tab ${
+                    selectedFile === file.path ? 'active' : ''
+                  }`}
+                  draggable
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData(
+                      'text/plain',
+                      String(index)
+                    );
 
-        const draggedIndex = Number(
-          event.dataTransfer.getData('text/plain')
-        );
+                    event.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
 
-        if (draggedIndex === index) return;
+                    const draggedIndex = Number(
+                      event.dataTransfer.getData('text/plain')
+                    );
 
-        setOpenFiles((current) => {
-          const updated = [...current];
+                    if (
+                      Number.isNaN(draggedIndex) ||
+                      draggedIndex === index
+                    ) {
+                      return;
+                    }
 
-          const [draggedFile] = updated.splice(
-            draggedIndex,
-            1
-          );
+                    setOpenFiles((current) => {
+                      const updated = [...current];
 
-          updated.splice(index, 0, draggedFile);
+                      const [draggedFile] = updated.splice(
+                        draggedIndex,
+                        1
+                      );
 
-          return updated;
-        });
-      }}
-    >
-      <div
-        className="file-tab-content"
-        onClick={() => setSelectedFile(file.path)}
-      >
-        <FileCode2 size={14} />
-        <span>{name}</span>
-      </div>
+                      updated.splice(index, 0, draggedFile);
 
-      <button
-        aria-label={`Close ${name}`}
-        onClick={() => closeFile(file.path)}
-      >
-        ×
-      </button>
-    </div>
-  );
-})}
+                      return updated;
+                    });
+                  }}
+                >
+                  <div
+                    className="file-tab-content"
+                    onClick={() => setSelectedFile(file.path)}
+                  >
+                    <FileCode2 size={14} />
+                    <span>{name}</span>
+                  </div>
+
+                  <button
+                    aria-label={`Close ${name}`}
+                    onClick={() => closeFile(file.path)}
+                  >
+                    ×
+                  </button>
+                </div>
+              );
+            })}
 
             <button
               className="tab-more"
@@ -638,7 +648,7 @@ export default function RepositoryExplorer() {
             />
           ) : (
             <div className="code-viewer">
-              Select a file from the left explorer to view its code.mm
+              Select a file from the left explorer to view its code.
             </div>
           )}
 
@@ -661,23 +671,30 @@ export default function RepositoryExplorer() {
 
         </section>
 
-        {explanationOpen && (
-                <div
-                  className={`chat-resize-handle ${isResizing ? 'resizing' : ''}`}
-                  onPointerDown={(event) => {
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    setIsResizing(true);
-                  }}
-                  onPointerMove={handleChatResize}
-                  onPointerUp={stopChatResize}
-                  onPointerCancel={stopChatResize}
-                />  
-        )}
 
+        {/* RIGHT: AI Chat - only when showChat is true */}
+        {showChat && (
+          <>
+            {explanationOpen && (
+              <div
+                className={`chat-resize-handle ${
+                  isResizing ? 'resizing' : ''
+                }`}
+                onPointerDown={(event) => {
+                  event.currentTarget.setPointerCapture(
+                    event.pointerId
+                  );
 
-        {/* RIGHT: AI Code Chat */}
-        {explanationOpen ? (
-          <RepositoryChat
+                  setIsResizing(true);
+                }}
+                onPointerMove={handleChatResize}
+                onPointerUp={stopChatResize}
+                onPointerCancel={stopChatResize}
+              />
+            )}
+
+            {explanationOpen ? (
+              <RepositoryChat
                 owner={owner}
                 repo={repo}
                 repositoryName={repositoryName}
@@ -685,15 +702,17 @@ export default function RepositoryExplorer() {
                 selectedFileContent={activeFile?.content || ''}
                 width={chatWidth}
                 onClose={() => setExplanationOpen(false)}
-        />
-        ) : (
-          <button
-            className="reopen-explainer"
-            onClick={() => setExplanationOpen(true)}
-          >
-            <Sparkles size={15} />
-            Show AI Chat
-          </button>
+              />
+            ) : (
+              <button
+                className="reopen-explainer"
+                onClick={() => setExplanationOpen(true)}
+              >
+                <Sparkles size={15} />
+                Show AI Chat
+              </button>
+            )}
+          </>
         )}
 
       </div>

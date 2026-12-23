@@ -27,9 +27,12 @@ export const generateAIResponse = async (messages) => {
   const data = await response.json();
 
   if (!response.ok) {
-    throw new Error(
-      data.error?.message || 'OpenRouter request failed'
-    );
+        console.error("OpenRouter Status:", response.status);
+        console.error("OpenRouter Error:", data);
+
+        throw new Error(
+          data.error?.message || `OpenRouter request failed: ${response.status}`
+        );
   }
 
   const answer = data.choices?.[0]?.message?.content;
