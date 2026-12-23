@@ -1,0 +1,50 @@
+
+/* Chat header actions */
+
+.chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.chat-header-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border: 1px solid #343044;
+  border-radius: 8px;
+  background: #171520;
+  color: #c4b5fd;
+  cursor: pointer;
+  font-size: 12px;
+  transition: all 0.2s ease;
+}
+
+.chat-header-actions button:hover:not(:disabled) {
+  background: #252037;
+  border-color: #a293ff;
+}
+
+.chat-header-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Embedding regeneration animation */
+
+.spin {
+  animation: embedding-spin 1s linear infinite;
+}
+
+@keyframes embedding-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}

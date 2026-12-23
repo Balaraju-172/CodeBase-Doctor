@@ -1,37 +1,90 @@
 
-import { searchRepository } from '../utils/ragClient.js';
-import { generateAIResponse } from '../config/ai.js';
+import { searchRepository } from "../utils/ragClient.js";
+import { generateAIResponse } from "../config/ai.js";
+
 
 export const chatWithRepository = async (req, res) => {
+
+    const startTime = Date.now();
+
+    const log = (message) => {
+        const elapsed = ((Date.now() - startTime) / 1000).toFixed(2);
+
+        console.log(`[CHAT +${elapsed}s] ${message}`);
+    };
+
     try {
+
         const { owner, repo } = req.params;
         const { question, history = [] } = req.body;
 
-        // 1. Validate user question
+        const repository = `${owner}/${repo}`;
+
+        console.log("\n");
+        console.log("========================================");
+        console.log("NEW REPOSITORY CHAT REQUEST");
+        console.log("Repository:", repository);
+        console.log("Time:", new Date().toLocaleTimeString());
+        console.log("========================================");
+
+        // ------------------------------------
+        // STEP 1: Validate question
+        // ------------------------------------
+
+        log("STEP 1: Validating user question...");
+
         if (!question?.trim()) {
+
+            log("ERROR: Question is empty");
+
             return res.status(400).json({
                 success: false,
                 message: "Question is required"
             });
         }
 
-        console.log("BEFORE SEARCH");
+        log("Question received successfully");
+        log(`Question: ${question}`);
+        log(`Previous conversation messages: ${history.length}`);
 
-        // 2. Retrieve relevant repository code from ChromaDB
+
+        // ------------------------------------
+        // STEP 2: Retrieve relevant code
+        // ------------------------------------
+
+        log("STEP 2: Starting repository search...");
+
+        const ragStartTime = Date.now();
+
         const ragResult = await searchRepository(
             owner,
             repo,
             question
         );
 
-        console.log("AFTER SEARCH:", ragResult);
+        const ragTime = (
+            (Date.now() - ragStartTime) / 1000
+        ).toFixed(2);
 
-        // 3. Validate RAG response
+        log(`Repository search completed in ${ragTime}s`);
+
+        // Validate RAG response
         if (!ragResult || !Array.isArray(ragResult.results)) {
-            throw new Error("Invalid response received from RAG service");
+
+            throw new Error(
+                "Invalid response received from RAG service"
+            );
         }
 
-        // 4. Generate repository context
+        log(`Relevant code chunks retrieved: ${ragResult.results.length}`);
+
+
+        // ------------------------------------
+        // STEP 3: Generate repository context
+        // ------------------------------------
+
+        log("STEP 3: Generating repository context...");
+
         const context = ragResult.results
             .map((chunk) => `
 File: ${chunk.file_path}
@@ -41,9 +94,16 @@ ${chunk.content}
 `)
             .join("\n\n");
 
-        console.log("CONTEXT GENERATED");
+        log("Repository context generated successfully");
+        log(`Context length: ${context.length} characters`);
 
-        // 5. System prompt
+
+        // ------------------------------------
+        // STEP 4: Prepare system prompt
+        // ------------------------------------
+
+        log("STEP 4: Preparing AI system prompt...");
+
         const systemPrompt = `
 You are Code Doctor, an expert AI coding assistant.
 
@@ -152,7 +212,17 @@ Use it as evidence when answering.
 ${context}
 `;
 
-        // 6. Generate AI response
+        log("System prompt prepared successfully");
+
+
+        // ------------------------------------
+        // STEP 5: Call OpenRouter
+        // ------------------------------------
+
+        log("STEP 5: Sending repository context to AI...");
+
+        const aiStartTime = Date.now();
+
         const result = await generateAIResponse([
             {
                 role: "system",
@@ -165,23 +235,64 @@ ${context}
             }
         ]);
 
-        console.log("AI RESPONSE GENERATED:", result.answer);
+        const aiTime = (
+            (Date.now() - aiStartTime) / 1000
+        ).toFixed(2);
 
-        // 7. Return answer and source information
+        log(`AI response received in ${aiTime}s`);
+        log(`Generated answer length: ${result.answer.length} characters`);
+
+
+        // ------------------------------------
+        // STEP 6: Prepare response
+        // ------------------------------------
+
+        log("STEP 6: Preparing final response...");
+
+        const sources = ragResult.results.map((chunk) => ({
+            file_path: chunk.file_path,
+            start_line: chunk.start_line,
+            end_line: chunk.end_line
+        }));
+
+        log(`Sources attached: ${sources.length}`);
+
+
+        // ------------------------------------
+        // STEP 7: Send response to frontend
+        // ------------------------------------
+
+        const totalTime = (
+            (Date.now() - startTime) / 1000
+        ).toFixed(2);
+
+        log(`CHAT COMPLETED SUCCESSFULLY in ${totalTime}s`);
+
+        console.log("========================================");
+        console.log("\n");
+
         return res.status(200).json({
             success: true,
             data: {
                 answer: result.answer,
-                sources: ragResult.results.map((chunk) => ({
-                    file_path: chunk.file_path,
-                    start_line: chunk.start_line,
-                    end_line: chunk.end_line
-                }))
+                sources
             }
         });
 
     } catch (error) {
-        console.error("CHAT CONTROLLER ERROR:", error);
+
+        console.error("\n");
+        console.error("========================================");
+        console.error("REPOSITORY CHAT FAILED");
+        console.error("Error:", error.message);
+
+        const totalTime = (
+            (Date.now() - startTime) / 1000
+        ).toFixed(2);
+
+        console.error("Failed after:", `${totalTime}s`);
+        console.error("========================================");
+        console.error("\n");
 
         return res.status(500).json({
             success: false,

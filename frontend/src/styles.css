@@ -1475,3 +1475,16 @@ a { color: inherit; text-decoration: none; }
 .explorer-workspace.without-ai-chat .explorer-code {
   min-width: 0;
 }
+
+
+/* Keep workspace tab components mounted.
+   Hide inactive tabs without unmounting them. */
+
+.workspace-tab-panel {
+  width: 100%;
+  min-width: 0;
+}
+
+.workspace-tab-panel[hidden] {
+  display: none !important;
+}

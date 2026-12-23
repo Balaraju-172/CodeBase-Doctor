@@ -2,6 +2,9 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from typing import List
+from datetime import datetime
+import time
+import logging
 
 # Import our separate RAG modules
 from ingestion.chunk_code import chunk_code
@@ -10,7 +13,27 @@ from vectorstore.chroma_store import store_chunks
 from retrieval.search import search_repository
 
 
+# ---------------------------------------
+# Logging configuration
+# ---------------------------------------
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s",
+    datefmt="%H:%M:%S"
+)
+
+logger = logging.getLogger("CodeBaseDoctor")
+
+
+def log(message):
+    logger.info(message)
+
+
+# ---------------------------------------
 # Create FastAPI application
+# ---------------------------------------
+
 app = FastAPI(
     title="CodeBase Doctor RAG Service",
     description="Repository code ingestion and retrieval API",
@@ -23,21 +46,13 @@ app = FastAPI(
 # ---------------------------------------
 
 class RepositoryFile(BaseModel):
-    # Original GitHub file path
     path: str
-
-    # Actual source code
     content: str
 
 
 class RepositoryRequest(BaseModel):
-    # GitHub username
     owner: str
-
-    # Repository name
     repo: str
-
-    # List of repository files
     files: List[RepositoryFile]
 
 
@@ -54,6 +69,7 @@ class SearchRequest(BaseModel):
 
 @app.get("/health")
 def health_check():
+    log("Health check requested")
 
     return {
         "status": "RAG service is running"
@@ -67,14 +83,23 @@ def health_check():
 @app.post("/ingest")
 def ingest_repository(data: RepositoryRequest):
 
+    start_time = time.perf_counter()
+
+    repository = f"{data.owner}/{data.repo}"
+
+    log("=" * 60)
+    log(f"INGESTION STARTED: {repository}")
+    log(f"Files received: {len(data.files)}")
+
     try:
 
         all_chunks = []
 
-        # Step 1: Process every repository file
+        # Step 1: Process repository files
+        log("[1/4] Splitting repository files into chunks...")
+
         for file in data.files:
 
-            # Divide source code into smaller chunks
             file_chunks = chunk_code(
                 file_path=file.path,
                 content=file.content,
@@ -82,27 +107,44 @@ def ingest_repository(data: RepositoryRequest):
                 overlap=5
             )
 
-            # Add generated chunks to the main list
             all_chunks.extend(file_chunks)
 
-        # Stop if no chunks were generated
+        log(f"Chunking completed. Total chunks: {len(all_chunks)}")
+
         if not all_chunks:
+
+            log("No chunks generated. Ingestion stopped.")
 
             return {
                 "message": "No code chunks found",
                 "total_chunks": 0
             }
 
-        # Step 2: Extract text from all chunks
+        # Step 2: Extract chunk content
+        log("[2/4] Extracting chunk text...")
+
         chunk_texts = [
             chunk["content"]
             for chunk in all_chunks
         ]
 
         # Step 3: Generate embeddings
+        log("[3/4] Generating embeddings...")
+
+        embedding_start = time.perf_counter()
+
         embeddings = generate_embeddings(chunk_texts)
 
-        # Step 4: Store chunks and vectors in ChromaDB
+        embedding_time = time.perf_counter() - embedding_start
+
+        log(
+            f"Embeddings generated successfully in "
+            f"{embedding_time:.2f} seconds"
+        )
+
+        # Step 4: Store in ChromaDB
+        log("[4/4] Storing chunks and embeddings in ChromaDB...")
+
         stored_count = store_chunks(
             owner=data.owner,
             repo=data.repo,
@@ -110,17 +152,24 @@ def ingest_repository(data: RepositoryRequest):
             embeddings=embeddings
         )
 
-        # Step 5: Return success response
+        total_time = time.perf_counter() - start_time
+
+        log(f"ChromaDB storage completed. Stored chunks: {stored_count}")
+        log(f"INGESTION COMPLETED in {total_time:.2f} seconds")
+        log("=" * 60)
+
         return {
             "message": "Repository successfully indexed",
-            "repository": f"{data.owner}/{data.repo}",
+            "repository": repository,
             "total_files": len(data.files),
-            "total_chunks": stored_count
+            "total_chunks": stored_count,
+            "processing_time_seconds": round(total_time, 2)
         }
 
     except Exception as error:
 
-        # Convert internal errors into HTTP 500 response
+        logger.exception(f"INGESTION FAILED: {repository}")
+
         raise HTTPException(
             status_code=500,
             detail=str(error)
@@ -133,10 +182,23 @@ def ingest_repository(data: RepositoryRequest):
 
 @app.post("/search")
 def search_code(data: SearchRequest):
-    print("search_code called with:", data.dict())
+
+    start_time = time.perf_counter()
+
+    repository = f"{data.owner}/{data.repo}"
+
+    log("=" * 60)
+    log(f"QUESTION RECEIVED FOR: {repository}")
+    log(f"Question: {data.query}")
+    log(f"Requested top_k: {data.top_k}")
+
     try:
 
-        # Retrieve relevant code chunks
+        # Step 1: Start retrieval
+        log("[1/2] Starting repository retrieval...")
+
+        search_start = time.perf_counter()
+
         results = search_repository(
             owner=data.owner,
             repo=data.repo,
@@ -144,13 +206,30 @@ def search_code(data: SearchRequest):
             top_k=data.top_k
         )
 
+        search_time = time.perf_counter() - search_start
+
+        log(f"[2/2] Retrieval completed in {search_time:.2f} seconds")
+        log(f"Relevant chunks returned: {len(results)}")
+
+        for index, result in enumerate(results, start=1):
+            file_path = result.get("file_path", result.get("path", "Unknown file"))
+            log(f"Chunk {index}: {file_path}")
+
+        total_time = time.perf_counter() - start_time
+
+        log(f"RAG SEARCH COMPLETED in {total_time:.2f} seconds")
+        log("=" * 60)
+
         return {
             "query": data.query,
             "total_results": len(results),
-            "results": results
+            "results": results,
+            "processing_time_seconds": round(total_time, 2)
         }
 
     except Exception as error:
+
+        logger.exception(f"RAG SEARCH FAILED: {repository}")
 
         raise HTTPException(
             status_code=500,

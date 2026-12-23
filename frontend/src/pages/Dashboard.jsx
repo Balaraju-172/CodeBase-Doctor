@@ -337,7 +337,7 @@ export default function Dashboard() {
       />
 
       {/* Welcome section */}
-      <section className="welcome-strip">
+      {/* <section className="welcome-strip">
 
         <div className="welcome-icon">
           <Sparkles size={18} />
@@ -358,7 +358,7 @@ export default function Dashboard() {
         <div className="welcome-orbit orbit-one" />
         <div className="welcome-orbit orbit-two" />
 
-      </section>
+      </section> */}
 
       {/* Statistics */}
       <section className="stats-grid">

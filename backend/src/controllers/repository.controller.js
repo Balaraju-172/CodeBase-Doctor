@@ -342,41 +342,37 @@ export const getFileContent = async (req, res) => {
 
 export const analyzeRepository = async (req, res) => {
   try {
-    // Step 4: Fetch and analyze each selected file
-    // Store actual source code for RAG indexing
-    // const ragFiles = [];
     const { owner, repo } = req.params;
-    // const fileResults = [];
 
-    // Step 1: Get repository details and default branch
+    // GitHub authentication headers
+    const githubHeaders = {
+      Accept: "application/vnd.github+json"
+    };
+
+    // Add token only when available
+    if (process.env.GITHUB_TOKEN) {
+      githubHeaders.Authorization =
+        `Bearer ${process.env.GITHUB_TOKEN}`;
+    }
+
+    // --------------------------------------------------
+    // STEP 1: Get repository details
+    // --------------------------------------------------
+
     const repoResponse = await fetch(
       `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
-      {
-        headers: {
-          Accept: 'application/vnd.github+json',
-           Authorization: `Bearer ${process.env.GITHUB_TOKEN}`
-        }
-      }
+      { headers: githubHeaders }
     );
 
     if (!repoResponse.ok) {
-
-      // Read the actual error returned by GitHub.
       const errorBody = await repoResponse.text();
 
-      // Print status code and GitHub error in terminal.
-      console.log('GitHub Status:', repoResponse.status);
-      console.log('GitHub Error:', errorBody);
-
-      // Check GitHub API rate limit.
-      console.log(
-        'Remaining Requests:',
-        repoResponse.headers.get('x-ratelimit-remaining')
-      );
+      console.log("GitHub Status:", repoResponse.status);
+      console.log("GitHub Error:", errorBody);
 
       return res.status(repoResponse.status).json({
         success: false,
-        message: 'Failed to fetch repository details',
+        message: "Failed to fetch repository details",
         error: errorBody
       });
     }
@@ -384,130 +380,337 @@ export const analyzeRepository = async (req, res) => {
     const repoData = await repoResponse.json();
     const branch = repoData.default_branch;
 
-    // Step 2: Fetch repository tree
+    // --------------------------------------------------
+    // STEP 2: Fetch complete repository tree
+    // --------------------------------------------------
+
     const treeResponse = await fetch(
       `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
-      {
-        headers: {
-          Accept: 'application/vnd.github+json',
-          Authorization: `Bearer ${process.env.GITHUB_TOKEN}`
-        }
-      }
+      { headers: githubHeaders }
     );
 
     if (!treeResponse.ok) {
-      // Read the actual error returned by GitHub.
       const errorBody = await treeResponse.text();
 
-      // Print status code and GitHub error in terminal.
-      console.log('GitHub Status:', treeResponse.status);
-      console.log('GitHub Error:', errorBody);
-
-      // Check GitHub API rate limit.
-      console.log(
-        'Remaining Requests:',
-        treeResponse.headers.get('x-ratelimit-remaining')
-      );
+      console.log("GitHub Status:", treeResponse.status);
+      console.log("GitHub Error:", errorBody);
 
       return res.status(treeResponse.status).json({
         success: false,
-        message: 'Failed to fetch repository tree',
+        message: "Failed to fetch repository tree",
         error: errorBody
       });
     }
 
     const treeData = await treeResponse.json();
 
-    // Step 3: Select supported source files
-    const supportedExtensions = ['.js', '.jsx', '.ts', '.tsx'];
+    if (treeData.truncated) {
+      console.warn(
+        "WARNING: GitHub returned a truncated repository tree"
+      );
+    }
 
-    const excludedFolders = [
-      'node_modules/',
-      'dist/',
-      'build/',
-      '.next/',
-      'coverage/'
+    // --------------------------------------------------
+    // STEP 3: Define supported text-based file formats
+    // --------------------------------------------------
+
+    const supportedExtensions = [
+      // JavaScript
+      ".js", ".jsx", ".mjs", ".cjs",
+
+      // TypeScript
+      ".ts", ".tsx", ".mts", ".cts",
+
+      // Python
+      ".py", ".ipynb",
+
+      // Java
+      ".java", ".properties",
+
+      // C / C++
+      ".c", ".h", ".cpp", ".hpp", ".cc", ".hh",
+
+      // Web
+      ".html", ".htm", ".css", ".scss",
+      ".sass", ".less", ".vue", ".svelte",
+      ".svg",
+
+      // Backend languages
+      ".go", ".rs", ".php", ".rb",
+      ".cs", ".kt", ".kts", ".dart", ".swift",
+
+      // Database
+      ".sql",
+
+      // Configuration
+      ".json", ".yaml", ".yml", ".toml",
+      ".xml", ".ini", ".conf", ".config",
+
+      // Documentation
+      ".md", ".mdx", ".txt", ".rst", ".adoc",
+
+      // DevOps / Scripts
+      ".sh", ".bash", ".zsh", ".bat",
+      ".ps1", ".tf", ".gradle",
+
+      // Dependency files
+      ".lock", ".sum", ".mod",
+
+      // Other useful text formats
+      ".graphql", ".gql", ".proto",
+      ".csv", ".env.example"
     ];
 
-    const selectedFiles = treeData.tree
-      .filter((item) => {
-        return (
-          item.type === 'blob' &&
-          supportedExtensions.some((ext) => item.path.endsWith(ext)) &&
-          !excludedFolders.some((folder) => item.path.startsWith(folder)) &&
-          item.size <= 1024 * 1024
-        );
-      })
-      .slice(0, 20);
-       const fileResults = [];
+    // Useful files without extensions
+    const supportedFileNames = [
+      "dockerfile",
+      "makefile",
+      "readme",
+      "license",
+      "notice",
+      "procfile",
+      "jenkinsfile",
+      "gemfile",
+      "rakefile",
+      "justfile",
+      "cargo.lock",
+      "go.sum",
+      "go.mod"
+    ];
 
-    // Store actual source code for RAG
+    // --------------------------------------------------
+    // STEP 4: Exclude unnecessary folders
+    // --------------------------------------------------
+
+    const excludedFolders = [
+      "node_modules",
+      "dist",
+      "build",
+      ".next",
+      "coverage",
+      ".git",
+      "vendor",
+      "__pycache__",
+      ".venv",
+      "venv",
+      "target",
+      ".terraform",
+      ".pytest_cache",
+      ".mypy_cache"
+    ];
+
+    // Files we should never ingest
+    const excludedExtensions = [
+      ".png", ".jpg", ".jpeg", ".gif",
+      ".webp", ".ico", ".mp4", ".mp3",
+      ".pdf", ".zip", ".rar", ".7z",
+      ".exe", ".dll", ".so", ".bin",
+      ".woff", ".woff2", ".ttf", ".otf",
+      ".class", ".jar", ".pyc",
+      ".pem", ".key", ".p12", ".pfx",
+      ".jks", ".keystore"
+    ];
+
+    // --------------------------------------------------
+    // STEP 5: Filter repository files
+    // --------------------------------------------------
+
+    const maxFileSize = 1024 * 1024; // 1 MB per file
+    const maxFiles = 500;
+
+    const allSupportedFiles = treeData.tree.filter((item) => {
+      if (item.type !== "blob") {
+        return false;
+      }
+
+      const filePath = item.path;
+      const fileName = filePath.split("/").pop().toLowerCase();
+
+      const extension = fileName.includes(".")
+        ? "." + fileName.split(".").pop()
+        : "";
+
+      const pathParts = filePath
+        .split("/")
+        .map((part) => part.toLowerCase());
+
+      // Exclude unwanted folders at any nesting level
+      if (
+        pathParts.some((part) =>
+          excludedFolders.includes(part)
+        )
+      ) {
+        return false;
+      }
+
+      // Never ingest actual environment files
+      if (
+        fileName === ".env" ||
+        (
+          fileName.startsWith(".env.") &&
+          ![
+            ".env.example",
+            ".env.sample",
+            ".env.template"
+          ].includes(fileName)
+        )
+      ) {
+        return false;
+      }
+
+      // Exclude binary and sensitive file extensions
+      if (excludedExtensions.includes(extension)) {
+        return false;
+      }
+
+      // Check whether extension or filename is supported
+      const isSupported =
+        supportedExtensions.includes(extension) ||
+        supportedFileNames.includes(fileName);
+
+      if (!isSupported) {
+        return false;
+      }
+
+      // Avoid oversized files
+      if (
+        typeof item.size !== "number" ||
+        item.size > maxFileSize
+      ) {
+        return false;
+      }
+
+      return true;
+    });
+
+    // Limit ingestion to avoid excessive GitHub API requests
+    const selectedFiles = allSupportedFiles.slice(0, maxFiles);
+
+    console.log("Total supported files:", allSupportedFiles.length);
+    console.log("Selected files:", selectedFiles.length);
+
+    // --------------------------------------------------
+    // STEP 6: Fetch file contents for RAG
+    // --------------------------------------------------
+
     const ragFiles = [];
-    // Step 4: Fetch and analyze each selected file
-    // const fileResults = [];
+    const fileResults = [];
+
+    let skippedFiles = 0;
 
     for (const file of selectedFiles) {
-        console.log("file"+file.path)
+      console.log("Fetching:", file.path);
+
       const fileResponse = await fetch(
         `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${file.path
-          .split('/')
+          .split("/")
           .map(encodeURIComponent)
-          .join('/')}`,
+          .join("/")}`,
         {
-          headers: {
-            Accept: 'application/vnd.github+json',
-            Authorization: `Bearer ${process.env.GITHUB_TOKEN}`
-          }
+          headers: githubHeaders
         }
       );
 
-        // Check whether GitHub successfully returned the file.
       if (!fileResponse.ok) {
-      
-        // Print GitHub's HTTP status code (example: 403, 404).
-        console.log('GitHub Status:', fileResponse.status);
-      
-        // Print the actual error message returned by GitHub.
-        console.log('GitHub Error:', await fileResponse.text());
-      
-        // Skip this file and continue with the next file.
+        console.log(
+          "Failed to fetch:",
+          file.path,
+          fileResponse.status
+        );
+
+        skippedFiles++;
         continue;
       }
-
 
       const fileData = await fileResponse.json();
 
       if (
-        fileData.type !== 'file' ||
-        fileData.encoding !== 'base64' ||
+        fileData.type !== "file" ||
+        fileData.encoding !== "base64" ||
         !fileData.content
       ) {
+        skippedFiles++;
         continue;
       }
 
+      // Decode Base64 content
       const content = Buffer
-        .from(fileData.content.replace(/\s/g, ''), 'base64')
-        .toString('utf-8');
+        .from(
+          fileData.content.replace(/\s/g, ""),
+          "base64"
+        )
+        .toString("utf-8");
 
-       ragFiles.push({
-        path: file.path,
-        content: content
-      });
-      const analysis = analyzeCode(content, file.path);
-
-      fileResults.push(analysis);
-    }
-
-      let ragResult = null;
-      try {
-        console.log("BEFORE RAG INGESTION");
-        ragResult = await sendRepositoryToRag(owner, repo, ragFiles);
-        console.log("AFTER RAG INGESTION:", ragResult);
-      } catch (ragError) {
-        console.error('RAG service error:', ragError.message);
+      // Skip binary content accidentally returned as text
+      if (content.includes("\u0000")) {
+        skippedFiles++;
+        continue;
       }
 
-    // Step 5: Calculate repository-level totals
+      // Add every supported text file to RAG
+      ragFiles.push({
+        path: file.path,
+        content
+      });
+
+      // ------------------------------------------------
+      // STEP 7: Static analysis only for supported code
+      // ------------------------------------------------
+
+      const fileName = file.path.split("/").pop().toLowerCase();
+
+      const extension = fileName.includes(".")
+        ? "." + fileName.split(".").pop()
+        : "";
+
+      const analyzableExtensions = [
+        ".js", ".jsx", ".mjs", ".cjs",
+        ".ts", ".tsx", ".mts", ".cts"
+      ];
+
+      if (analyzableExtensions.includes(extension)) {
+        try {
+          const analysis = analyzeCode(content, file.path);
+          fileResults.push(analysis);
+        } catch (analysisError) {
+          console.error(
+            "Static analysis failed:",
+            file.path,
+            analysisError.message
+          );
+        }
+      }
+    }
+
+    // --------------------------------------------------
+    // STEP 8: Send all fetched text files to RAG service
+    // --------------------------------------------------
+
+    let ragResult = null;
+
+    try {
+      console.log("BEFORE RAG INGESTION");
+      console.log("Total RAG files:", ragFiles.length);
+
+      ragResult = await sendRepositoryToRag(
+        owner,
+        repo,
+        ragFiles
+      );
+
+      console.log("AFTER RAG INGESTION:", ragResult);
+
+    } catch (ragError) {
+      console.error(
+        "RAG service error:",
+        ragError.message
+      );
+    }
+
+    // --------------------------------------------------
+    // STEP 9: Calculate static analysis summary
+    // --------------------------------------------------
+
     const summary = fileResults.reduce(
       (total, file) => {
         total.functionsFound += file.functionsFound;
@@ -525,17 +728,32 @@ export const analyzeRepository = async (req, res) => {
       }
     );
 
+    // --------------------------------------------------
+    // STEP 10: Return response
+    // --------------------------------------------------
+
     return res.status(200).json({
       success: true,
-      message: 'Repository analysis completed',
+      message: "Repository analysis completed",
+
       data: {
         repository: repoData.full_name,
         branch,
-        analyzedFiles: fileResults.length,
+
+        totalSupportedFiles: allSupportedFiles.length,
         selectedFiles: selectedFiles.length,
+        fetchedFiles: ragFiles.length,
+        skippedFiles,
+
+        fileLimitReached:
+          allSupportedFiles.length > maxFiles,
+
+        staticAnalysisFiles: fileResults.length,
+
         summary,
         files: fileResults,
-         rag: {
+
+        rag: {
           success: ragResult !== null,
           result: ragResult
         }
@@ -543,16 +761,15 @@ export const analyzeRepository = async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Repository Analysis Error:', error);
+    console.error("Repository Analysis Error:", error);
 
     return res.status(500).json({
       success: false,
-      message: 'Internal server error'
+      message: "Internal server error",
+      error: error.message
     });
   }
 };
-
-
 
 
 
